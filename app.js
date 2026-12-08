@@ -384,6 +384,7 @@ function abrirEscritorio(token) {
   ws.onopen = () => {
     ws.send(JSON.stringify({ token }));
     if (typeof VideoDecoder === "undefined") enviar({ t: "cfg", modo: "jpeg" });
+    enviar({ t: "cfg", cliente: [Math.round(screen.width * devicePixelRatio), Math.round(screen.height * devicePixelRatio)] });
     if (S.tactil) { S.trackpad = true; $("#o-trackpad").checked = true; enviar({ t: "cfg", cursor: true }); }
   };
   ws.onmessage = (ev) => {
