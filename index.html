@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#05060d">
+<title>Mi escritorio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='10' width='52' height='34' rx='6' fill='none' stroke='%2337e6ff' stroke-width='5'/%3E%3Cpath d='M22 54h20M32 44v10' stroke='%23a78bfa' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<canvas id="fondo" aria-hidden="true"></canvas>
+
+<!-- 1 · Contraseña -->
+<main id="p-entrar" class="pantalla activa">
+  <div class="tarjeta entrada">
+    <div class="logo" aria-hidden="true">
+      <span class="anillo a1"></span><span class="anillo a2"></span><span class="anillo a3"></span>
+      <svg viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="28" rx="5"/><path d="M24 50h16M32 42v8"/></svg>
+    </div>
+    <h1>Mi escritorio</h1>
+    <p class="sub" id="estado-pc"><span class="punto"></span><span id="estado-texto">Acceso privado</span></p>
+    <form id="form-clave" autocomplete="off">
+      <label class="campo">
+        <input id="clave" type="password" placeholder="Contraseña" autocomplete="current-password" required minlength="8" autofocus>
+        <button type="button" id="ver-clave" class="ojo" aria-label="Ver contraseña">
+          <svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </label>
+      <button class="boton principal" id="btn-entrar" type="submit">
+        <span class="txt">Entrar</span><span class="cargando"></span>
+      </button>
+    </form>
+    <p class="error" id="error-entrar" role="alert"></p>
+    <div class="pasos-mini">
+      <span class="pm activo">1 · Contraseña</span><span class="pm">2 · Tu cara</span><span class="pm">3 · Escritorio</span>
+    </div>
+  </div>
+  <footer class="pie">Conexión cifrada · contraseña + reconocimiento facial</footer>
+</main>
+
+<!-- 2 · Cara -->
+<main id="p-cara" class="pantalla">
+  <div class="escaner">
+    <div class="marco">
+      <video id="camara" playsinline muted autoplay></video>
+      <canvas id="capa-cara"></canvas>
+      <div class="barrido"></div>
+      <svg class="progreso" viewBox="0 0 220 220" aria-hidden="true">
+        <circle class="pista" cx="110" cy="110" r="104"/>
+        <circle class="valor" id="arco" cx="110" cy="110" r="104"/>
+      </svg>
+      <div class="flecha" id="flecha" aria-hidden="true"></div>
+    </div>
+    <h2 id="instruccion">Preparando cámara…</h2>
+    <p class="sub" id="aviso-cara">&nbsp;</p>
+    <ol class="retos" id="retos"></ol>
+    <button class="boton fantasma" id="cancelar-cara">Cancelar</button>
+  </div>
+</main>
+
+<!-- 3 · Escritorio -->
+<main id="p-escritorio" class="pantalla">
+  <div id="lienzo-caja"><canvas id="pantalla" tabindex="0"></canvas></div>
+  <textarea id="teclado-movil" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Teclado"></textarea>
+
+  <nav id="barra" class="barra">
+    <div class="tirador" id="tirador" title="Mostrar barra"></div>
+    <div class="grupo info">
+      <span class="vivo"></span><b id="nombre-pc">PC</b>
+      <span class="dato" id="d-ping">– ms</span><span class="dato" id="d-fps">– fps</span><span class="dato" id="d-kbps">–</span>
+    </div>
+    <div class="grupo">
+      <button class="ic" data-menu="m-monitor" title="Pantalla"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
+      <button class="ic" data-menu="m-calidad" title="Calidad"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></button>
+      <button class="ic" data-menu="m-teclas" title="Atajos de teclado"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      <button class="ic" id="b-teclado" title="Teclado en pantalla"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></button>
+      <button class="ic" data-menu="m-pp" title="Portapapeles"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V2h6v2"/></svg></button>
+      <button class="ic" id="b-archivos" title="Archivos"><svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h5l2 2h7a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
+      <button class="ic" id="b-completa" title="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button class="ic" id="b-fijar" title="Fijar barra"><svg viewBox="0 0 24 24"><path d="M12 17v5M6 3h12l-2 7 3 4H5l3-4z"/></svg></button>
+      <button class="ic peligro" id="b-salir" title="Desconectar"><svg viewBox="0 0 24 24"><path d="M18.4 5.6a9 9 0 11-12.8 0M12 2v10"/></svg></button>
+    </div>
+
+    <div class="menu" id="m-monitor"><h4>Pantalla</h4><div id="lista-monitores"></div>
+      <label class="fila"><input type="checkbox" id="o-cursor"> Mostrar cursor del PC</label>
+      <label class="fila"><input type="checkbox" id="o-trackpad"> Modo trackpad (táctil)</label>
+    </div>
+    <div class="menu" id="m-calidad"><h4>Calidad</h4>
+      <div class="segmentos" data-ajuste="calidad">
+        <button data-v="baja">Baja</button><button data-v="media">Media</button><button data-v="alta">Alta</button><button data-v="maxima">Máx</button>
+      </div>
+      <h4>Resolución</h4>
+      <div class="segmentos" data-ajuste="escala">
+        <button data-v="0.5">50 %</button><button data-v="0.75">75 %</button><button data-v="1">100 %</button>
+      </div>
+      <h4>Fluidez</h4>
+      <div class="segmentos" data-ajuste="fps">
+        <button data-v="15">15</button><button data-v="30">30</button><button data-v="60">60</button>
+      </div>
+      <label class="fila"><input type="checkbox" id="o-auto" checked> Ajuste automático a tu conexión</label>
+    </div>
+    <div class="menu" id="m-teclas"><h4>Enviar al PC</h4>
+      <div class="rejilla">
+        <button data-combo="125">Super</button><button data-combo="56,15">Alt+Tab</button>
+        <button data-combo="56,62">Alt+F4</button><button data-combo="29,56,111">Ctrl+Alt+Supr</button>
+        <button data-combo="125,28">Super+Intro</button><button data-combo="125,57">Super+Espacio</button>
+        <button data-combo="99">Impr Pant</button><button data-combo="1">Esc</button>
+        <button data-combo="29,30">Ctrl+A</button><button data-combo="29,46">Ctrl+C</button>
+        <button data-combo="29,47">Ctrl+V</button><button data-combo="29,44">Ctrl+Z</button>
+      </div>
+      <p class="nota">En pantalla completa (Chrome/Edge) las teclas especiales van directas al PC.</p>
+    </div>
+    <div class="menu" id="m-pp"><h4>Portapapeles</h4>
+      <textarea id="pp-texto" rows="4" placeholder="Pega aquí texto para mandarlo al PC…"></textarea>
+      <div class="dos"><button class="boton mini" id="pp-mandar">Mandar al PC</button><button class="boton mini" id="pp-traer">Traer del PC</button></div>
+      <button class="boton mini fantasma" id="pp-escribir">Escribirlo tecla a tecla</button>
+    </div>
+  </nav>
+
+  <aside id="archivos" class="cajon">
+    <header><h3>Archivos del PC</h3><button class="ic" id="cerrar-archivos" title="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div class="miga" id="miga"></div>
+    <ul id="lista-archivos"></ul>
+    <label class="subir">
+      <input type="file" id="subir-archivo" multiple hidden>
+      <span>Subir archivos al PC</span><small>o arrástralos encima del escritorio · van a Descargas/Escritorio remoto</small>
+    </label>
+    <div class="barra-subida" id="barra-subida"><i></i><span></span></div>
+  </aside>
+
+  <div id="guardia" class="guardia" title="Tu cara se comprueba cada segundo">
+    <video id="mini-camara" playsinline muted autoplay></video>
+    <canvas id="mini-capa"></canvas>
+    <span class="estado-guardia" id="estado-guardia">…</span>
+  </div>
+
+  <div id="bloqueo" class="bloqueo">
+    <div class="caja-bloqueo">
+      <div class="candado"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg></div>
+      <h2>Pantalla protegida</h2>
+      <p id="motivo-bloqueo">Comprobando tu cara…</p>
+      <p class="nota">Ponte delante de la cámara, solo. Se desbloquea al reconocerte.</p>
+    </div>
+  </div>
+
+  <div id="soltar" class="soltar"><div>Suelta para subir al PC</div></div>
+  <div id="toast" class="toast"></div>
+</main>
+
+<!-- 4 · Fin -->
+<main id="p-fin" class="pantalla">
+  <div class="tarjeta">
+    <div class="icono-fin"><svg viewBox="0 0 24 24"><path d="M18.4 5.6a9 9 0 11-12.8 0M12 2v10"/></svg></div>
+    <h2>Sesión terminada</h2>
+    <p class="sub" id="motivo-fin"></p>
+    <button class="boton principal" id="otra-vez">Volver a entrar</button>
+  </div>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
