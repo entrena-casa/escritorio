@@ -400,6 +400,7 @@ async function recibirVideo(buf) {
   const tipo = v.getUint8(0), clave = v.getUint8(1), seq = v.getUint32(2, true);
   const datos = new Uint8Array(buf, 14);
   ultimoSeq = seq;
+  if (S.rtcActivo) { enviar({ t: "ack", n: seq }); return; } // ya llega por la conexión directa
   if (tipo === 3) {
     const bmp = await createImageBitmap(new Blob([datos], { type: "image/jpeg" }));
     // Si mientras se descomprimía ya llegó una imagen más nueva, esta sobra.
@@ -428,8 +429,68 @@ function encajar() {
 }
 addEventListener("resize", encajar);
 
+const POR_CANAL = new Set(["m", "mr", "b", "k", "w"]);
 function enviar(o) {
+  // Ratón y teclado por el canal directo (WebRTC) si está abierto: menos retraso que el túnel.
+  if (S.dc && S.dc.readyState === "open" && POR_CANAL.has(o.t)) { S.dc.send(JSON.stringify(o)); return; }
   if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o));
+}
+
+/* WebRTC: el iPad se conecta directo al PC y decodifica el vídeo con su chip (60 fps).
+   Si no sale en unos segundos, seguimos con el vídeo por el túnel como siempre. */
+function rtcCerrar(avisarPC) {
+  if (S.pc) { try { S.pc.close(); } catch (e) { } }
+  const estaba = S.rtcActivo;
+  S.pc = null; S.dc = null; S.rtcActivo = false;
+  if (S.rtcVideo) { S.rtcVideo.srcObject = null; }
+  if (estaba && avisarPC) { enviar({ t: "rtc_fuera" }); toast("Conexión directa perdida: sigo por el túnel"); }
+}
+
+async function iniciarRTC() {
+  if (!window.RTCPeerConnection || S.sinRTC) return;
+  rtcCerrar(false);
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }] });
+  S.pc = pc;
+  pc.addTransceiver("video", { direction: "recvonly" });
+  const dc = pc.createDataChannel("entrada", { ordered: true });
+  dc.onopen = () => { if (S.pc === pc) S.dc = dc; };
+  let v = S.rtcVideo;
+  if (!v) {
+    v = S.rtcVideo = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.autoplay = true; v.setAttribute("playsinline", "");
+    v.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
+    document.body.appendChild(v);
+  }
+  pc.ontrack = (e) => {
+    v.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+    v.play().catch(() => {});
+    const pintar = () => {
+      if (S.pc !== pc) return;
+      if (v.videoWidth && !S.bloqueada) {
+        if (!S.rtcActivo) { S.rtcActivo = true; enviar({ t: "rtc_ok" }); toast("Conexión directa: 60 fps"); }
+        if (lienzo.width !== v.videoWidth || lienzo.height !== v.videoHeight) {
+          lienzo.width = v.videoWidth; lienzo.height = v.videoHeight; encajar();
+        }
+        ctx.drawImage(v, 0, 0); cuadros++;
+      }
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(pintar); else requestAnimationFrame(pintar);
+    };
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(pintar); else requestAnimationFrame(pintar);
+  };
+  pc.onconnectionstatechange = () => {
+    if (S.pc === pc && ["failed", "closed"].includes(pc.connectionState)) rtcCerrar(true);
+  };
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise((ok) => {  // juntamos los candidatos (máx. 2,5 s) y mandamos la oferta entera
+      if (pc.iceGatheringState === "complete") return ok();
+      const t = setTimeout(ok, 2500);
+      pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); ok(); } });
+    });
+    if (S.pc !== pc) return;
+    enviar({ t: "rtc_oferta", sdp: pc.localDescription.sdp });
+    setTimeout(() => { if (S.pc === pc && !S.rtcActivo && !S.bloqueada) rtcCerrar(false); }, 15000);
+  } catch (e) { rtcCerrar(false); }
 }
 
 // Corte de red o Safari en segundo plano: volvemos solos con la llave de reanudar (2 min).
@@ -479,7 +540,11 @@ function abrirEscritorio(token, reanudar) {
       case "hola":
         S.llave = d.llave; $("#nombre-pc").textContent = d.nombre;
         S.reanudar = d.reanudar || null; S.reintentos = 0;
+        iniciarRTC();
         S.pantalla = d; pintarMonitores(); marcarAjustes();
+        break;
+      case "rtc_respuesta":
+        if (S.pc) S.pc.setRemoteDescription({ type: "answer", sdp: d.sdp }).catch(() => rtcCerrar(false));
         break;
       case "pantalla": S.pantalla = d; pintarMonitores(); marcarAjustes(); break;
       case "guardia":
@@ -516,6 +581,7 @@ function abrirEscritorio(token, reanudar) {
   };
   ws.onclose = () => {
     S.ws = null; clearInterval(guardia); clearInterval(pinger);
+    rtcCerrar(false);
     if (capturado()) document.exitPointerLock?.();
     if (decoder) { try { decoder.close(); } catch (e) { } decoder = null; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
@@ -566,7 +632,7 @@ function mostrarBloqueo(si, motivo) {
     const antes = cuadros;
     clearTimeout(vigiaVideo);
     vigiaVideo = setTimeout(() => {
-      if (!S.jpeg && !S.bloqueada && cuadros === antes && S.ws && S.ws.readyState === 1) aJpeg("sin imagen en 4 s");
+      if (!S.jpeg && !S.rtcActivo && !S.bloqueada && cuadros === antes && S.ws && S.ws.readyState === 1) aJpeg("sin imagen en 4 s");
     }, 4000);
   }
 }
