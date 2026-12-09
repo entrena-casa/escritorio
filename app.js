@@ -163,7 +163,11 @@ $("#form-clave").addEventListener("submit", async (ev) => {
       const urls = [...new Set(datos.sort((x, y) => (y.t || 0) - (x.t || 0)).map((d) => d.url))]
         .filter((u) => !/\/\/api\.trycloudflare\.com/.test(u));
       S.base = null;
-      for (const u of urls) { try { await hola(u); S.base = u; break; } catch (e) { /* siguiente */ } }
+      // Un túnel recién creado puede tardar en existir para el móvil: reintentamos ~25 s.
+      for (let vuelta = 0; vuelta < 6 && !S.base; vuelta++) {
+        if (vuelta) { estadoPC("busca", "Despertando tu PC…"); await dormir(4000); }
+        for (const u of urls) { try { await hola(u); S.base = u; break; } catch (e) { /* siguiente */ } }
+      }
       if (!S.base) throw new Error("Tu PC no responde: puede estar apagado o sin internet.");
       estadoPC("bien", "PC encontrado");
     }
