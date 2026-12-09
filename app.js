@@ -751,8 +751,26 @@ document.addEventListener("pointerlockchange", () => {
   if (capturado()) { enviar({ t: "cfg", cursor: true }); toast("Pulsa Esc para soltar el ratón"); }
 });
 
+/* Triple toque con un dedo = cerrar la app que hay debajo del ratón del PC. */
+const inicioToque = new Map();
+let toquesRapidos = [];
+function triple(e) {
+  const ini = inicioToque.get(e.pointerId); inicioToque.delete(e.pointerId);
+  if (!ini || inicioToque.size) return false;
+  const corto = performance.now() - ini.t < 300 && Math.hypot(e.clientX - ini.x, e.clientY - ini.y) < 25;
+  if (!corto) { toquesRapidos = []; return false; }
+  const ahora = performance.now();
+  toquesRapidos = toquesRapidos.filter((t) => ahora - t.t < 750 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 60);
+  toquesRapidos.push({ t: ahora, x: e.clientX, y: e.clientY });
+  if (toquesRapidos.length < 3) return false;
+  toquesRapidos = [];
+  enviar({ t: "soltar" }); enviar({ t: "cerrar_app" });
+  return true;
+}
+
 lienzo.addEventListener("pointerdown", (e) => {
   lienzo.focus({ preventScroll: true });
+  if (e.pointerType === "touch") inicioToque.set(e.pointerId, { t: performance.now(), x: e.clientX, y: e.clientY });
   if (e.pointerType === "touch" && S.trackpad) { toqueInicio(e); return; }
   if (capturado()) { enviar({ t: "b", b: e.button, d: 1 }); e.preventDefault(); return; }
   if (e.pointerType === "mouse" || e.pointerType === "pen") capturarPuntero();
@@ -767,11 +785,12 @@ lienzo.addEventListener("pointermove", (e) => {
   moverPronto(coords(lista[lista.length - 1] || e));
 });
 lienzo.addEventListener("pointerup", (e) => {
+  if (e.pointerType === "touch" && triple(e)) { toques.delete(e.pointerId); gesto = null; return; }
   if (e.pointerType === "touch" && S.trackpad) { toqueFin(e); return; }
   if (capturado()) { enviar({ t: "b", b: e.button, d: 0 }); return; }
   enviar({ t: "b", b: e.button, d: 0, ...coords(e) });
 });
-lienzo.addEventListener("pointercancel", (e) => { toques.delete(e.pointerId); enviar({ t: "soltar" }); });
+lienzo.addEventListener("pointercancel", (e) => { toques.delete(e.pointerId); inicioToque.delete(e.pointerId); enviar({ t: "soltar" }); });
 
 let restoRueda = { x: 0, y: 0 };
 lienzo.addEventListener("wheel", (e) => {
