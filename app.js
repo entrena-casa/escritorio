@@ -332,6 +332,17 @@ function pasoCara(pre) {
 const lienzo = $("#pantalla");
 const ctx = lienzo.getContext("2d", { alpha: false, desynchronized: true });
 let decoder = null, codecActual = null, esperandoClave = true, ultimoSeq = 0, pintado = 0;
+let cuadros = 0, erroresVideo = 0, vigiaVideo = null;
+
+// Plan B: si este navegador no saca imagen del vídeo H.264 (pasa en algunos iPad), imágenes JPEG.
+function aJpeg(motivo) {
+  if (S.jpeg) return;
+  S.jpeg = true;
+  console.warn("Vídeo → modo imágenes:", motivo);
+  enviar({ t: "cfg", modo: "jpeg" });
+  enviar({ t: "ack", n: ultimoSeq });
+  toast("Modo imágenes (tu navegador no abre el vídeo)");
+}
 const medidas = { ping: null, fps: 0, kbps: 0 };
 
 function codecDeSPS(datos) {
@@ -353,12 +364,19 @@ function nuevoDecoder(codec) {
       }
       if (!S.bloqueada) ctx.drawImage(frame, 0, 0);
       pintado = Math.max(pintado, frame.timestamp);
+      cuadros++; erroresVideo = 0;
       enviar({ t: "ack", n: frame.timestamp });
       frame.close();
     },
-    error: () => { esperandoClave = true; codecActual = null; enviar({ t: "clave" }); },
+    error: (e) => {
+      esperandoClave = true; codecActual = null;
+      if (++erroresVideo >= 2) aJpeg("error " + (e && e.message)); else enviar({ t: "clave" });
+    },
   });
-  decoder.configure({ codec, optimizeForLatency: true, hardwareAcceleration: "no-preference" });
+  try {
+    decoder.configure({ codec, optimizeForLatency: true, hardwareAcceleration: "no-preference" });
+  } catch (e) { aJpeg("configure " + codec); return; }
+  VideoDecoder.isConfigSupported?.({ codec }).then((r) => { if (!r.supported) aJpeg("no soporta " + codec); }).catch(() => {});
   codecActual = codec;
 }
 
@@ -408,13 +426,14 @@ function abrirEscritorio(token) {
   S.bloqueada = true;
   mostrarBloqueo(true, "Comprobando tu cara…");
   esperandoClave = true; codecActual = null;
+  S.jpeg = false; cuadros = 0; erroresVideo = 0;
   const ws = wsDe("/ws/sesion");
   ws.binaryType = "arraybuffer";
   S.ws = ws;
   let fin = null;
   ws.onopen = () => {
     ws.send(JSON.stringify({ token }));
-    if (typeof VideoDecoder === "undefined") enviar({ t: "cfg", modo: "jpeg" });
+    if (typeof VideoDecoder === "undefined") aJpeg("sin VideoDecoder");
     enviar({ t: "cfg", cliente: [Math.round(screen.width * devicePixelRatio), Math.round(screen.height * devicePixelRatio)] });
     if (S.tactil) { S.trackpad = true; $("#o-trackpad").checked = true; enviar({ t: "cfg", cursor: true }); }
   };
@@ -500,6 +519,13 @@ function mostrarBloqueo(si, motivo) {
   if (si) {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, lienzo.width, lienzo.height);
     $("#guardia").classList.remove("mini");
+  } else if (!S.jpeg) {
+    // Desbloqueado: si en 4 s no ha salido ni una imagen del vídeo, plan B.
+    const antes = cuadros;
+    clearTimeout(vigiaVideo);
+    vigiaVideo = setTimeout(() => {
+      if (!S.jpeg && !S.bloqueada && cuadros === antes && S.ws && S.ws.readyState === 1) aJpeg("sin imagen en 4 s");
+    }, 4000);
   }
 }
 
