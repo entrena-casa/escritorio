@@ -75,6 +75,7 @@ async function probar(clave) {
     ["https://api.github.com/repos/entrena-casa/escritorio/contents/conexion.json?t=" + t, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }],
     ["https://raw.githubusercontent.com/entrena-casa/escritorio/main/conexion.json?t=" + t, { cache: "no-store" }],
     ["https://entrena-casa.github.io/escritorio/conexion.json?t=" + t, { cache: "no-store" }],
+    [location.origin + "/conexion.json?t=" + t, { cache: "no-store" }],
   ];
   var sobres = [];
   for (var i = 0; i < fuentes.length; i++) {
