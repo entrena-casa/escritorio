@@ -531,7 +531,8 @@ function abrirEscritorio(token, reanudar) {
     if (typeof VideoDecoder === "undefined") aJpeg("sin VideoDecoder");
     enviar({ t: "cfg", cliente: [Math.round(screen.width * devicePixelRatio), Math.round(screen.height * devicePixelRatio)] });
     $("#pantalla").classList.add("sin-cursor"); // la flecha del iPad no tapa la del PC
-    if (S.tactil) { S.trackpad = true; $("#o-trackpad").checked = true; enviar({ t: "cfg", cursor: true }); }
+    S.cursorPC = undefined;
+    if (S.tactil) { S.trackpad = true; $("#o-trackpad").checked = true; cursorPC(true); }
   };
   ws.onmessage = (ev) => {
     if (typeof ev.data !== "string") { recibirVideo(ev.data); return; }
@@ -690,7 +691,7 @@ $$(".segmentos button").forEach((b) => b.addEventListener("click", () => {
   if (k === "calidad") $("#o-auto").checked = false;
   enviar({ t: "cfg", [k]: v });
 }));
-$("#o-cursor").onchange = (e) => enviar({ t: "cfg", cursor: e.target.checked });
+$("#o-cursor").onchange = (e) => { S.cursorPC = e.target.checked; enviar({ t: "cfg", cursor: e.target.checked }); };
 $("#o-trackpad").onchange = (e) => { S.trackpad = e.target.checked; if (S.trackpad) enviar({ t: "cfg", cursor: true }); };
 $$("[data-combo]").forEach((b) => b.addEventListener("click", () => { enviar({ t: "combo", cs: b.dataset.combo.split(",").map(Number) }); toast(b.textContent + " enviado"); }));
 
@@ -748,8 +749,16 @@ function capturarPuntero() {
   } catch (e) { /* sin captura: seguimos en absoluto */ }
 }
 document.addEventListener("pointerlockchange", () => {
-  if (capturado()) { enviar({ t: "cfg", cursor: true }); toast("Pulsa Esc para soltar el ratón"); }
+  if (capturado()) { cursorPC(true); toast("Pulsa Esc para soltar el ratón"); } else if (S.cursorPC) cursorPC(false);
 });
+
+/* Una sola flecha: con ratón/trackpad (p. ej. el del teclado del iPad) se ve la del iPad,
+   que va sin retraso, y el PC no dibuja la suya; con el dedo como trackpad, al revés. */
+function cursorPC(si) {
+  if (S.cursorPC === si) return;
+  S.cursorPC = si;
+  enviar({ t: "cfg", cursor: si });
+}
 
 /* Triple toque con un dedo = cerrar la app que hay debajo del ratón del PC. */
 const inicioToque = new Map();
@@ -771,7 +780,8 @@ function triple(e) {
 lienzo.addEventListener("pointerdown", (e) => {
   lienzo.focus({ preventScroll: true });
   if (e.pointerType === "touch") inicioToque.set(e.pointerId, { t: performance.now(), x: e.clientX, y: e.clientY });
-  if (e.pointerType === "touch" && S.trackpad) { toqueInicio(e); return; }
+  if (e.pointerType === "touch" && S.trackpad) { cursorPC(true); toqueInicio(e); return; }
+  if (e.pointerType === "mouse" && !capturado()) cursorPC(false);
   if (capturado()) { enviar({ t: "b", b: e.button, d: 1 }); e.preventDefault(); return; }
   if (e.pointerType === "mouse" || e.pointerType === "pen") capturarPuntero();
   lienzo.setPointerCapture(e.pointerId);
@@ -781,6 +791,7 @@ lienzo.addEventListener("pointerdown", (e) => {
 lienzo.addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch" && S.trackpad) { toqueMover(e); return; }
   if (capturado()) { moverRelativo(e); return; }
+  if (e.pointerType === "mouse") cursorPC(false);
   const lista = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   moverPronto(coords(lista[lista.length - 1] || e));
 });
