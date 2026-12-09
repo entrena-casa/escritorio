@@ -439,6 +439,7 @@ function abrirEscritorio(token) {
     ws.send(JSON.stringify({ token }));
     if (typeof VideoDecoder === "undefined") aJpeg("sin VideoDecoder");
     enviar({ t: "cfg", cliente: [Math.round(screen.width * devicePixelRatio), Math.round(screen.height * devicePixelRatio)] });
+    $("#pantalla").classList.add("sin-cursor"); // la flecha del iPad no tapa la del PC
     if (S.tactil) { S.trackpad = true; $("#o-trackpad").checked = true; enviar({ t: "cfg", cursor: true }); }
   };
   ws.onmessage = (ev) => {
