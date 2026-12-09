@@ -516,6 +516,7 @@ function abrirEscritorio(token, reanudar) {
   };
   ws.onclose = () => {
     S.ws = null; clearInterval(guardia); clearInterval(pinger);
+    if (capturado()) document.exitPointerLock?.();
     if (decoder) { try { decoder.close(); } catch (e) { } decoder = null; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
     ctx.clearRect(0, 0, lienzo.width, lienzo.height);
@@ -657,20 +658,51 @@ function moverPronto(c) {
 const toques = new Map();
 let gesto = null;
 lienzo.addEventListener("contextmenu", (e) => e.preventDefault());
+/* Ratón o trackpad (también en iPad): capturamos el puntero para que la flecha del
+   dispositivo desaparezca y solo se vea la del PC; los movimientos van en relativo. */
+const capturado = () => document.pointerLockElement === lienzo;
+let relativo = null;
+function moverRelativo(e) {
+  const k = lienzo.width / (lienzo.getBoundingClientRect().width || lienzo.width);
+  if (!relativo) {
+    relativo = { x: 0, y: 0 };
+    requestAnimationFrame(() => {
+      const dx = Math.round(relativo.x), dy = Math.round(relativo.y);
+      relativo = null;
+      if (dx || dy) enviar({ t: "mr", dx, dy });
+    });
+  }
+  relativo.x += (e.movementX || 0) * k; relativo.y += (e.movementY || 0) * k;
+}
+function capturarPuntero() {
+  if (capturado() || !lienzo.requestPointerLock || S.bloqueada) return;
+  try {
+    const p = lienzo.requestPointerLock({ unadjustedMovement: false });
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* sin captura: seguimos en absoluto */ }
+}
+document.addEventListener("pointerlockchange", () => {
+  if (capturado()) { enviar({ t: "cfg", cursor: true }); toast("Pulsa Esc para soltar el ratón"); }
+});
+
 lienzo.addEventListener("pointerdown", (e) => {
   lienzo.focus({ preventScroll: true });
   if (e.pointerType === "touch" && S.trackpad) { toqueInicio(e); return; }
+  if (capturado()) { enviar({ t: "b", b: e.button, d: 1 }); e.preventDefault(); return; }
+  if (e.pointerType === "mouse" || e.pointerType === "pen") capturarPuntero();
   lienzo.setPointerCapture(e.pointerId);
   enviar({ t: "b", b: e.button, d: 1, ...coords(e) });
   e.preventDefault();
 });
 lienzo.addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch" && S.trackpad) { toqueMover(e); return; }
+  if (capturado()) { moverRelativo(e); return; }
   const lista = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   moverPronto(coords(lista[lista.length - 1] || e));
 });
 lienzo.addEventListener("pointerup", (e) => {
   if (e.pointerType === "touch" && S.trackpad) { toqueFin(e); return; }
+  if (capturado()) { enviar({ t: "b", b: e.button, d: 0 }); return; }
   enviar({ t: "b", b: e.button, d: 0, ...coords(e) });
 });
 lienzo.addEventListener("pointercancel", (e) => { toques.delete(e.pointerId); enviar({ t: "soltar" }); });
