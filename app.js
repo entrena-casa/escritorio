@@ -80,12 +80,14 @@ function toast(texto, ms = 2600) {
 }
 
 /* ------------------------------------------------- ¿dónde está mi PC? */
-const enGithub = location.hostname.endsWith("github.io");
+// La web puede estar en GitHub Pages, en Netlify… o servida por el propio PC.
+const enGithub = !/trycloudflare\.com$|^127\.0\.0\.1$|^localhost$/.test(location.hostname);
 function b64(s) { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
 
 async function leerConexion() {
-  const usuario = location.hostname.split(".")[0];
-  const repo = location.pathname.split("/").filter(Boolean)[0] || "escritorio";
+  const gh = location.hostname.endsWith("github.io");
+  const usuario = gh ? location.hostname.split(".")[0] : "entrena-casa";
+  const repo = gh ? location.pathname.split("/").filter(Boolean)[0] || "escritorio" : "escritorio";
   const fuentes = [
     [`https://api.github.com/repos/${usuario}/${repo}/contents/conexion.json?t=${Date.now()}`,
       { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }],
