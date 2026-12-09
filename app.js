@@ -154,18 +154,29 @@ $("#form-clave").addEventListener("submit", async (ev) => {
     const camara = pedirCamara();
     if (enGithub) {
       estadoPC("busca", "Buscando tu PC…");
-      let sobres;
-      try { sobres = await leerConexion(); } catch (e) { throw new Error("No encuentro tu PC publicado. ¿Está encendido el acceso remoto?"); }
       // Cada copia puede estar más o menos al día: probamos de la más nueva a la más vieja.
-      const datos = [];
-      for (const sobre of sobres) { try { datos.push(await descifrar(sobre, clave)); } catch (e) { /* otra contraseña o copia mala */ } }
-      if (!datos.length) { await dormir(600); throw new Error("Contraseña incorrecta"); }
-      const urls = [...new Set(datos.sort((x, y) => (y.t || 0) - (x.t || 0)).map((d) => d.url))]
-        .filter((u) => !/\/\/api\.trycloudflare\.com/.test(u));
+      const direcciones = async () => {
+        const sobres = await leerConexion();
+        const datos = [];
+        for (const sobre of sobres) { try { datos.push(await descifrar(sobre, clave)); } catch (e) { /* otra contraseña o copia mala */ } }
+        if (!datos.length) { await dormir(600); throw new Error("Contraseña incorrecta"); }
+        return [...new Set(datos.sort((x, y) => (y.t || 0) - (x.t || 0)).map((d) => d.url))]
+          .filter((u) => !/\/\/api\.trycloudflare\.com/.test(u));
+      };
+      let urls;
+      try { urls = await direcciones(); } catch (e) {
+        if (e.message === "Contraseña incorrecta") throw e;
+        throw new Error("No encuentro tu PC publicado. ¿Está encendido el acceso remoto?");
+      }
       S.base = null;
-      // Un túnel recién creado puede tardar en existir para el móvil: reintentamos ~25 s.
-      for (let vuelta = 0; vuelta < 6 && !S.base; vuelta++) {
-        if (vuelta) { estadoPC("busca", "Despertando tu PC…"); await dormir(4000); }
+      // Un túnel recién creado tarda en existir, y si el PC se reinició la dirección nueva tarda
+      // en llegar a todas las copias: reintentamos ~2,5 min releyéndola cada ~12 s.
+      for (let vuelta = 0; vuelta < 36 && !S.base; vuelta++) {
+        if (vuelta) {
+          estadoPC("busca", vuelta < 6 ? "Despertando tu PC…" : "Esperando la dirección nueva de tu PC…");
+          await dormir(4000);
+          if (vuelta % 3 === 0) { try { urls = await direcciones(); } catch (e) { /* seguimos con las que hay */ } }
+        }
         for (const u of urls) { try { await hola(u); S.base = u; break; } catch (e) { /* siguiente */ } }
       }
       if (!S.base) throw new Error("Tu PC no responde: puede estar apagado o sin internet.");
@@ -421,8 +432,27 @@ function enviar(o) {
   if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o));
 }
 
-function abrirEscritorio(token) {
+// Corte de red o Safari en segundo plano: volvemos solos con la llave de reanudar (2 min).
+function reconectar() {
+  if (!S.reanudar || S.saliendo) return false;
+  S.reintentos = (S.reintentos || 0) + 1;
+  if (S.reintentos > 14) { S.reanudar = null; return false; }
   ver("p-escritorio");
+  mostrarBloqueo(true, "Se cortó la conexión: reconectando…");
+  clearTimeout(S.tReconectar);
+  const intentar = async () => {
+    if (document.hidden) { S.pendienteReconectar = intentar; return; } // al volver a la pestaña
+    S.pendienteReconectar = null;
+    try { await pedirCamara(); } catch (e) { /* la guardia lo volverá a intentar */ }
+    abrirEscritorio(null, S.reanudar);
+  };
+  S.tReconectar = setTimeout(intentar, Math.min(8000, 700 * S.reintentos));
+  return true;
+}
+
+function abrirEscritorio(token, reanudar) {
+  ver("p-escritorio");
+  S.saliendo = false;
   const mini = $("#mini-camara");
   mini.srcObject = S.stream;
   mini.play().catch(() => {});
@@ -436,7 +466,7 @@ function abrirEscritorio(token) {
   S.ws = ws;
   let fin = null;
   ws.onopen = () => {
-    ws.send(JSON.stringify({ token }));
+    ws.send(JSON.stringify(reanudar ? { reanudar } : { token }));
     if (typeof VideoDecoder === "undefined") aJpeg("sin VideoDecoder");
     enviar({ t: "cfg", cliente: [Math.round(screen.width * devicePixelRatio), Math.round(screen.height * devicePixelRatio)] });
     $("#pantalla").classList.add("sin-cursor"); // la flecha del iPad no tapa la del PC
@@ -448,6 +478,7 @@ function abrirEscritorio(token) {
     switch (d.t) {
       case "hola":
         S.llave = d.llave; $("#nombre-pc").textContent = d.nombre;
+        S.reanudar = d.reanudar || null; S.reintentos = 0;
         S.pantalla = d; pintarMonitores(); marcarAjustes();
         break;
       case "pantalla": S.pantalla = d; pintarMonitores(); marcarAjustes(); break;
@@ -476,7 +507,11 @@ function abrirEscritorio(token) {
         });
         break;
       case "aviso": toast(d.texto); break;
-      case "fin": fin = d.motivo; break;
+      case "fin": fin = d.motivo; S.reanudar = null; break;
+      case "camara": // el PC ve la cámara congelada: la pedimos de nuevo
+        pedirCamara(true).then((st) => { const m = $("#mini-camara"); m.srcObject = st; m.play().catch(() => {}); })
+          .catch((e) => toast(e.message));
+        break;
     }
   };
   ws.onclose = () => {
@@ -484,6 +519,7 @@ function abrirEscritorio(token) {
     if (decoder) { try { decoder.close(); } catch (e) { } decoder = null; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
     ctx.clearRect(0, 0, lienzo.width, lienzo.height);
+    if (!fin && reconectar()) return;
     $("#motivo-fin").textContent = fin || "Se perdió la conexión con tu PC";
     ver("p-fin");
   };
@@ -601,7 +637,7 @@ $("#b-completa").onclick = async () => {
   try { await navigator.keyboard?.lock(); } catch (e) { }
 };
 document.addEventListener("fullscreenchange", () => { $("#b-completa").classList.toggle("on", !!document.fullscreenElement); setTimeout(encajar, 50); });
-$("#b-salir").onclick = () => { if (S.ws) { enviar({ t: "soltar" }); S.ws.close(); } };
+$("#b-salir").onclick = () => { S.saliendo = true; S.reanudar = null; if (S.ws) { enviar({ t: "soltar" }); S.ws.close(); } };
 $("#otra-vez").onclick = () => { ver("p-entrar"); setTimeout(() => $("#clave").focus(), 100); };
 
 /* guardián: se puede encoger con un toque */
@@ -719,7 +755,14 @@ addEventListener("keyup", (e) => {
   if (c) { e.preventDefault(); pulsadas.delete(c); enviar({ t: "k", c, d: 0 }); }
 }, true);
 addEventListener("blur", () => { if (pulsadas.size) { pulsadas.clear(); enviar({ t: "soltar" }); } });
-document.addEventListener("visibilitychange", () => { if (document.hidden) { pulsadas.clear(); enviar({ t: "soltar" }); } });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { pulsadas.clear(); enviar({ t: "soltar" }); return; }
+  if (S.pendienteReconectar) { S.pendienteReconectar(); return; }
+  // De vuelta del segundo plano: en iPad la cámara puede quedarse congelada o muda.
+  if (S.ws && S.stream && !S.stream.getVideoTracks().some((t) => t.readyState === "live" && !t.muted)) {
+    pedirCamara(true).then((st) => { const m = $("#mini-camara"); m.srcObject = st; m.play().catch(() => {}); }).catch(() => {});
+  }
+});
 
 /* teclado del móvil */
 const tm = $("#teclado-movil");
