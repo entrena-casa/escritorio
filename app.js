@@ -186,8 +186,10 @@ $("#form-clave").addEventListener("submit", async (ev) => {
   }
 });
 
-async function pedirCamara() {
-  if (S.stream && S.stream.active) return S.stream;
+async function pedirCamara(nueva) {
+  const viva = S.stream && S.stream.active && S.stream.getVideoTracks().some((t) => t.readyState === "live" && !t.muted);
+  if (viva && !nueva) return S.stream;
+  if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no deja usar la cámara");
   try {
     S.stream = await navigator.mediaDevices.getUserMedia({
@@ -199,11 +201,24 @@ async function pedirCamara() {
   return S.stream;
 }
 
-function fotoJPEG(video, ancho, calidad) {
+// ¿La foto es negra? (cámara dormida: pasa en iPhone/iPad al cambiar de pantalla)
+function esNegra(c) {
+  const m = esNegra.c || (esNegra.c = document.createElement("canvas"));
+  m.width = 16; m.height = 12;
+  const x = m.getContext("2d", { willReadFrequently: true });
+  x.drawImage(c, 0, 0, 16, 12);
+  const d = x.getImageData(0, 0, 16, 12).data;
+  let max = 0;
+  for (let i = 0; i < d.length; i += 4) max = Math.max(max, d[i], d[i + 1], d[i + 2]);
+  return max < 12;
+}
+
+function fotoJPEG(video, ancho, calidad, mirarNegra) {
   const w = ancho, h = Math.round((video.videoHeight / video.videoWidth) * ancho) || Math.round(ancho * .75);
   const c = fotoJPEG.c || (fotoJPEG.c = document.createElement("canvas"));
   c.width = w; c.height = h;
   c.getContext("2d").drawImage(video, 0, 0, w, h);
+  if (mirarNegra && esNegra(c)) return Promise.resolve(null);
   return new Promise((r) => c.toBlob((b) => r(b), "image/jpeg", calidad));
 }
 
@@ -386,7 +401,10 @@ function enviar(o) {
 
 function abrirEscritorio(token) {
   ver("p-escritorio");
-  $("#mini-camara").srcObject = S.stream;
+  const mini = $("#mini-camara");
+  mini.srcObject = S.stream;
+  mini.play().catch(() => {});
+  $("#camara").srcObject = null; // una sola salida para la cámara (iPad la deja en negro si no)
   S.bloqueada = true;
   mostrarBloqueo(true, "Comprobando tu cara…");
   esperandoClave = true; codecActual = null;
@@ -447,13 +465,22 @@ function abrirEscritorio(token) {
   };
 
   // Tu cara, cada segundo. Sin esto el PC bloquea la pantalla a los 3 s.
-  let mandando = false;
+  let mandando = false, negras = 0;
   const guardia = setInterval(async () => {
     const v = $("#mini-camara");
     if (mandando || ws.readyState !== 1 || !v.videoWidth) return;
     mandando = true;
     try {
-      const b = await fotoJPEG(v, 480, .72);
+      const b = await fotoJPEG(v, 480, .72, true);
+      if (!b) { // cámara en negro: despertarla y, si sigue, pedirla de nuevo
+        negras++;
+        v.play().catch(() => {});
+        if (negras % 3 === 0) {
+          try { v.srcObject = await pedirCamara(true); v.play().catch(() => {}); } catch (e) { toast(e.message); }
+        }
+        return;
+      }
+      negras = 0;
       const cuerpo = new Uint8Array(await b.arrayBuffer());
       const msg = new Uint8Array(cuerpo.length + 1);
       msg[0] = 71; msg.set(cuerpo, 1); // «G»
