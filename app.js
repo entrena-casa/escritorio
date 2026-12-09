@@ -88,18 +88,20 @@ async function leerConexion() {
   const gh = location.hostname.endsWith("github.io");
   const usuario = gh ? location.hostname.split(".")[0] : "entrena-casa";
   const repo = gh ? location.pathname.split("/").filter(Boolean)[0] || "escritorio" : "escritorio";
+  const t = Date.now();
   const fuentes = [
-    [`https://api.github.com/repos/${usuario}/${repo}/contents/conexion.json?t=${Date.now()}`,
+    // La API de GitHub está al día, pero solo deja 60 consultas por hora (en datos móviles se agota).
+    [`https://api.github.com/repos/${usuario}/${repo}/contents/conexion.json?t=${t}`,
       { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }],
-    [`conexion.json?t=${Date.now()}`, { cache: "no-store" }],
+    [`https://raw.githubusercontent.com/${usuario}/${repo}/main/conexion.json?t=${t}`, { cache: "no-store" }],
+    [`https://${usuario}.github.io/${repo}/conexion.json?t=${t}`, { cache: "no-store" }],
+    [`conexion.json?t=${t}`, { cache: "no-store" }],
   ];
-  for (const [url, op] of fuentes) {
-    try {
-      const r = await fetch(url, op);
-      if (r.ok) return await r.json();
-    } catch (e) { /* siguiente */ }
-  }
-  throw new Error("No encuentro la dirección de tu PC");
+  const sobres = (await Promise.all(fuentes.map(async ([url, op]) => {
+    try { const r = await fetch(url, op); return r.ok ? await r.json() : null; } catch (e) { return null; }
+  }))).filter((x) => x && x.datos).filter((x, i, l) => l.findIndex((y) => y.datos === x.datos) === i);
+  if (!sobres.length) throw new Error("No encuentro la dirección de tu PC");
+  return sobres;
 }
 
 async function descifrar(sobre, clave) {
@@ -152,12 +154,17 @@ $("#form-clave").addEventListener("submit", async (ev) => {
     const camara = pedirCamara();
     if (enGithub) {
       estadoPC("busca", "Buscando tu PC…");
-      let sobre, dato;
-      try { sobre = await leerConexion(); } catch (e) { throw new Error("No encuentro tu PC publicado. ¿Está encendido el acceso remoto?"); }
-      try { dato = await descifrar(sobre, clave); } catch (e) { await dormir(600); throw new Error("Contraseña incorrecta"); }
-      S.base = dato.url;
-      try { await hola(S.base); }
-      catch (e) { throw new Error("Tu PC no responde: puede estar apagado o sin internet."); }
+      let sobres;
+      try { sobres = await leerConexion(); } catch (e) { throw new Error("No encuentro tu PC publicado. ¿Está encendido el acceso remoto?"); }
+      // Cada copia puede estar más o menos al día: probamos de la más nueva a la más vieja.
+      const datos = [];
+      for (const sobre of sobres) { try { datos.push(await descifrar(sobre, clave)); } catch (e) { /* otra contraseña o copia mala */ } }
+      if (!datos.length) { await dormir(600); throw new Error("Contraseña incorrecta"); }
+      const urls = [...new Set(datos.sort((x, y) => (y.t || 0) - (x.t || 0)).map((d) => d.url))]
+        .filter((u) => !/\/\/api\.trycloudflare\.com/.test(u));
+      S.base = null;
+      for (const u of urls) { try { await hola(u); S.base = u; break; } catch (e) { /* siguiente */ } }
+      if (!S.base) throw new Error("Tu PC no responde: puede estar apagado o sin internet.");
       estadoPC("bien", "PC encontrado");
     }
     const r = await fetch(S.base + "/api/entrar", {
