@@ -309,7 +309,7 @@ function pasoCara(pre) {
 /* ------------------------------------------------------------ 3 · escritorio */
 const lienzo = $("#pantalla");
 const ctx = lienzo.getContext("2d", { alpha: false, desynchronized: true });
-let decoder = null, codecActual = null, esperandoClave = true, ultimoSeq = 0;
+let decoder = null, codecActual = null, esperandoClave = true, ultimoSeq = 0, pintado = 0;
 const medidas = { ping: null, fps: 0, kbps: 0 };
 
 function codecDeSPS(datos) {
@@ -330,6 +330,7 @@ function nuevoDecoder(codec) {
         lienzo.width = frame.displayWidth; lienzo.height = frame.displayHeight; encajar();
       }
       if (!S.bloqueada) ctx.drawImage(frame, 0, 0);
+      pintado = Math.max(pintado, frame.timestamp);
       enviar({ t: "ack", n: frame.timestamp });
       frame.close();
     },
@@ -346,8 +347,11 @@ async function recibirVideo(buf) {
   ultimoSeq = seq;
   if (tipo === 3) {
     const bmp = await createImageBitmap(new Blob([datos], { type: "image/jpeg" }));
+    // Si mientras se descomprimía ya llegó una imagen más nueva, esta sobra.
+    if (seq < pintado || ultimoSeq > seq + 1) { bmp.close(); enviar({ t: "ack", n: seq }); return; }
     if (lienzo.width !== bmp.width || lienzo.height !== bmp.height) { lienzo.width = bmp.width; lienzo.height = bmp.height; encajar(); }
     if (!S.bloqueada) ctx.drawImage(bmp, 0, 0);
+    pintado = seq;
     bmp.close(); enviar({ t: "ack", n: seq });
     return;
   }
