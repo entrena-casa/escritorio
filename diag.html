@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnóstico · Escritorio remoto</title>
+<style>
+  body { font: 16px/1.45 -apple-system, system-ui, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 20px; }
+  main { max-width: 640px; margin: auto; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { color: #9da7b3; margin: 0 0 16px; }
+  input, button { font: inherit; padding: 12px 14px; border-radius: 10px; border: 1px solid #30363d; background: #161b22; color: inherit; }
+  input { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+  button { background: #2f81f7; border-color: #2f81f7; width: 100%; font-weight: 600; }
+  pre { white-space: pre-wrap; word-break: break-all; background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 12px; font-size: 13px; margin-top: 16px; }
+  .ok { color: #3fb950; } .mal { color: #f85149; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Diagnóstico de conexión</h1>
+  <p>Comprueba paso a paso por qué este aparato no llega a tu PC. Tu contraseña solo se usa aquí para leer la dirección; no se envía a ningún sitio.</p>
+  <form id="f">
+    <input id="clave" type="password" placeholder="Contraseña" autocomplete="current-password">
+    <button id="b">Probar</button>
+  </form>
+  <pre id="out">Pulsa «Probar».</pre>
+</main>
+<script>
+// Escrito a la antigua (sin => ni ?.) para que funcione incluso en Safari viejos.
+var lineas = [];
+function log(t, clase) {
+  lineas.push(t);
+  var out = document.getElementById("out");
+  var s = document.createElement("div");
+  if (clase) s.className = clase;
+  s.textContent = t;
+  if (lineas.length === 1) out.textContent = "";
+  out.appendChild(s);
+}
+function b64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+function conTiempo(p, ms) {
+  return Promise.race([p, new Promise(function (_, no) { setTimeout(function () { no(new Error("tardó más de " + ms / 1000 + " s")); }, ms); })]);
+}
+function corto(u) { return u.replace(/^https:\/\//, "").replace(/\?.*$/, ""); }
+
+async function descifrar(sobre, clave) {
+  var base = await crypto.subtle.importKey("raw", new TextEncoder().encode(clave), "PBKDF2", false, ["deriveKey"]);
+  var llave = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: b64(sobre.sal), iterations: sobre.iter },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  var claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(sobre.iv), additionalData: new TextEncoder().encode("escritorio-remoto-v1") },
+    llave, b64(sobre.datos));
+  return JSON.parse(new TextDecoder().decode(claro));
+}
+
+async function probar(clave) {
+  lineas = [];
+  log("Aparato: " + navigator.userAgent);
+  log("Página: " + location.href);
+  log("Seguro: " + window.isSecureContext + " · crypto.subtle: " + !!(window.crypto && crypto.subtle) +
+      " · cámara: " + !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) + " · en línea: " + navigator.onLine);
+
+  // 1 · ¿El programa de la web se entiende en este navegador?
+  try {
+    var r0 = await fetch("app.js?t=" + Date.now(), { cache: "no-store" });
+    var codigo = await r0.text();
+    try { new Function(codigo); log("1. app.js: se entiende (" + codigo.length + " bytes)", "ok"); }
+    catch (e) { log("1. app.js: ESTE NAVEGADOR NO LO ENTIENDE → " + e.message, "mal"); }
+    log("   ¿versión nueva (varias fuentes)? " + (codigo.indexOf("raw.githubusercontent") >= 0 ? "sí" : "NO"), codigo.indexOf("raw.githubusercontent") >= 0 ? "ok" : "mal");
+  } catch (e) { log("1. app.js: no se pudo bajar → " + e.message, "mal"); }
+
+  // 2 · ¿Dónde está publicada la dirección?
+  var t = Date.now();
+  var fuentes = [
+    ["https://api.github.com/repos/entrena-casa/escritorio/contents/conexion.json?t=" + t, { headers: { Accept: "application/vnd.github.raw+json" }, cache: "no-store" }],
+    ["https://raw.githubusercontent.com/entrena-casa/escritorio/main/conexion.json?t=" + t, { cache: "no-store" }],
+    ["https://entrena-casa.github.io/escritorio/conexion.json?t=" + t, { cache: "no-store" }],
+  ];
+  var sobres = [];
+  for (var i = 0; i < fuentes.length; i++) {
+    try {
+      var r = await conTiempo(fetch(fuentes[i][0], fuentes[i][1]), 10000);
+      if (r.ok) { sobres.push(await r.json()); log("2. " + corto(fuentes[i][0]) + ": OK", "ok"); }
+      else log("2. " + corto(fuentes[i][0]) + ": error " + r.status + (r.status === 403 ? " (límite de GitHub agotado)" : ""), "mal");
+    } catch (e) { log("2. " + corto(fuentes[i][0]) + ": " + e.message, "mal"); }
+  }
+
+  // 3 · ¿La contraseña abre la dirección?
+  var urls = [];
+  if (!clave) log("3. Sin contraseña: no puedo leer la dirección", "mal");
+  for (var j = 0; j < sobres.length && clave; j++) {
+    try {
+      var d = await descifrar(sobres[j], clave);
+      log("3. Copia " + (j + 1) + ": " + d.url + " (hace " + Math.round(Date.now() / 1000 - d.t) + " s)", "ok");
+      if (urls.indexOf(d.url) < 0) urls.push(d.url);
+    } catch (e) { log("3. Copia " + (j + 1) + ": no se abre (¿contraseña mal?) → " + e.name, "mal"); }
+  }
+
+  // 4 · ¿Responde el PC?
+  var buena = null;
+  for (var k = 0; k < urls.length; k++) {
+    var ini = Date.now();
+    try {
+      var rh = await conTiempo(fetch(urls[k] + "/api/hola", { cache: "no-store" }), 12000);
+      var txt = await rh.text();
+      log("4. " + corto(urls[k]) + ": " + rh.status + " en " + (Date.now() - ini) + " ms → " + txt.slice(0, 90), rh.ok ? "ok" : "mal");
+      if (rh.ok && !buena) buena = urls[k];
+    } catch (e) { log("4. " + corto(urls[k]) + ": NO RESPONDE tras " + (Date.now() - ini) + " ms → " + e.message, "mal"); }
+  }
+
+  // 5 · ¿Pasa la conexión en directo (WebSocket)?
+  if (buena) {
+    await new Promise(function (listo) {
+      var ws, fin = function (t, c) { log("5. WebSocket: " + t, c); try { ws.close(); } catch (e) {} listo(); };
+      try { ws = new WebSocket(buena.replace(/^http/, "ws") + "/ws/cara"); } catch (e) { return fin("no se pudo crear → " + e.message, "mal"); }
+      var tm = setTimeout(function () { fin("tardó más de 8 s", "mal"); }, 8000);
+      ws.onopen = function () { clearTimeout(tm); fin("abre bien", "ok"); };
+      ws.onerror = function () { clearTimeout(tm); fin("error al abrir", "mal"); };
+      ws.onclose = function (e) { clearTimeout(tm); fin("cerrado (código " + e.code + ")", e.code === 1000 ? "ok" : "mal"); };
+    });
+    try {
+      await fetch(buena + "/api/diag", { method: "POST", headers: { "Content-Type": "text/plain" }, body: lineas.join("\n") });
+      log("Informe enviado a tu PC.", "ok");
+    } catch (e) { log("No pude mandar el informe al PC: haz una captura de esta pantalla.", "mal"); }
+  } else {
+    log("No llego a tu PC: haz una captura de esta pantalla y pásamela.", "mal");
+  }
+}
+
+document.getElementById("f").addEventListener("submit", function (ev) {
+  ev.preventDefault();
+  var b = document.getElementById("b");
+  b.disabled = true; b.textContent = "Probando…";
+  probar(document.getElementById("clave").value).catch(function (e) { log("Fallo inesperado: " + e.message, "mal"); })
+    .then(function () { b.disabled = false; b.textContent = "Probar otra vez"; });
+});
+</script>
+</body>
+</html>
