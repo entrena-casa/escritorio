@@ -355,7 +355,7 @@ function aJpeg(motivo) {
   if (S.jpeg) return;
   S.jpeg = true;
   console.warn("Vídeo → modo imágenes:", motivo);
-  enviar({ t: "cfg", modo: "jpeg" });
+  enviar({ t: "cfg", modo: "jpeg", motivo: String(motivo || "") });
   enviar({ t: "ack", n: ultimoSeq });
   toast("Modo imágenes (tu navegador no abre el vídeo)");
 }
@@ -427,6 +427,7 @@ function encajar() {
   const k = Math.min(innerWidth / lienzo.width, innerHeight / lienzo.height);
   lienzo.style.width = Math.floor(lienzo.width * k) + "px";
   lienzo.style.height = Math.floor(lienzo.height * k) + "px";
+  if (S.rtcVideo) { S.rtcVideo.style.width = lienzo.style.width; S.rtcVideo.style.height = lienzo.style.height; }
 }
 addEventListener("resize", encajar);
 
@@ -443,14 +444,27 @@ function rtcCerrar(avisarPC) {
   if (S.pc) { try { S.pc.close(); } catch (e) { } }
   const estaba = S.rtcActivo;
   S.pc = null; S.dc = null; S.rtcActivo = false;
-  if (S.rtcVideo) { S.rtcVideo.srcObject = null; }
+  if (S.rtcVideo) { S.rtcVideo.srcObject = null; S.rtcVideo.style.visibility = "hidden"; }
   if (estaba && avisarPC) { enviar({ t: "rtc_fuera" }); toast("Conexión directa perdida: sigo por el túnel"); }
+}
+
+// Qué camino ha salido: host/srflx = directo, relay = por el relé TURN de Cloudflare.
+async function viaRTC(pc) {
+  try {
+    const st = await pc.getStats(); let par = null; const loc = {};
+    st.forEach((r) => {
+      if (r.type === "local-candidate") loc[r.id] = r.candidateType;
+      if (r.type === "transport" && r.selectedCandidatePairId) par = st.get(r.selectedCandidatePairId);
+    });
+    if (!par) st.forEach((r) => { if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") par = r; });
+    return (par && loc[par.localCandidateId]) || "?";
+  } catch (e) { return "?"; }
 }
 
 async function iniciarRTC() {
   if (!window.RTCPeerConnection || S.sinRTC) return;
   rtcCerrar(false);
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }] });
+  const pc = new RTCPeerConnection({ iceServers: S.ice || [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }] });
   S.pc = pc;
   pc.addTransceiver("video", { direction: "recvonly" });
   const dc = pc.createDataChannel("entrada", { ordered: true });
@@ -459,21 +473,32 @@ async function iniciarRTC() {
   if (!v) {
     v = S.rtcVideo = document.createElement("video");
     v.muted = true; v.playsInline = true; v.autoplay = true; v.setAttribute("playsinline", "");
-    v.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
-    document.body.appendChild(v);
+    // El vídeo se ve tal cual encima del lienzo (sin copiarlo: menos retraso, y Safari no lo frena por estar oculto).
+    v.id = "video-directo";
+    v.disablePictureInPicture = true;
+    v.style.cssText = "grid-area:1/1;pointer-events:none;object-fit:fill;background:#000;visibility:hidden";
+    lienzo.style.gridArea = "1/1";
+    $("#lienzo-caja").appendChild(v);
+    encajar();
   }
   pc.ontrack = (e) => {
+    // Sin colchón de reproducción: cada fotograma se pinta en cuanto llega (como la duplicación del iPhone).
+    try { if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0; } catch (x) { }
+    try { e.receiver.playoutDelayHint = 0; } catch (x) { }
     v.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
     v.play().catch(() => {});
     const pintar = () => {
       if (S.pc !== pc) return;
       if (v.videoWidth && !S.bloqueada) {
-        if (!S.rtcActivo) { S.rtcActivo = true; enviar({ t: "rtc_ok" }); toast("Conexión directa: 60 fps"); }
+        if (!S.rtcActivo) {
+          S.rtcActivo = true;
+          viaRTC(pc).then((via) => { enviar({ t: "rtc_ok", via }); toast(via === "relay" ? "Vídeo 60 fps (por Cloudflare)" : "Conexión directa: 60 fps"); });
+        }
         if (lienzo.width !== v.videoWidth || lienzo.height !== v.videoHeight) {
           lienzo.width = v.videoWidth; lienzo.height = v.videoHeight; encajar();
         }
-        ctx.drawImage(v, 0, 0); cuadros++;
-      }
+        v.style.visibility = "visible"; cuadros++;
+      } else if (S.bloqueada) v.style.visibility = "hidden";
       if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(pintar); else requestAnimationFrame(pintar);
     };
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(pintar); else requestAnimationFrame(pintar);
@@ -541,6 +566,7 @@ function abrirEscritorio(token, reanudar) {
       case "hola":
         S.llave = d.llave; $("#nombre-pc").textContent = d.nombre;
         S.reanudar = d.reanudar || null; S.reintentos = 0;
+        if (Array.isArray(d.ice) && d.ice.length) S.ice = d.ice;
         iniciarRTC();
         S.pantalla = d; pintarMonitores(); marcarAjustes();
         break;
@@ -626,6 +652,7 @@ function kb(k) { return k > 1000 ? (k / 1000).toFixed(1) + " Mb/s" : k + " kb/s"
 
 function mostrarBloqueo(si, motivo) {
   S.bloqueada = si;
+  if (si && S.rtcVideo) S.rtcVideo.style.visibility = "hidden";
   $("#bloqueo").classList.toggle("activo", si);
   $("#motivo-bloqueo").textContent = motivo || "Comprobando tu cara…";
   if (si) {
