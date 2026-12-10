@@ -66,6 +66,10 @@
   <div id="lienzo-caja"><canvas id="pantalla" tabindex="0"></canvas></div>
   <textarea id="teclado-movil" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Teclado"></textarea>
 
+  <div id="mando" class="mando" hidden>
+    <div class="zona zona-izq" data-zona="izq"><div class="palo"><i></i></div></div>
+    <div class="zona zona-der" data-zona="der"></div>
+  </div>
   <nav id="barra" class="barra">
     <div class="tirador" id="tirador" title="Mostrar barra"></div>
     <div class="grupo info">
@@ -76,6 +80,7 @@
       <button class="ic" data-menu="m-monitor" title="Pantalla"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
       <button class="ic" data-menu="m-calidad" title="Calidad"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></button>
       <button class="ic" data-menu="m-teclas" title="Atajos de teclado"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      <button class="ic" data-menu="m-mando" id="b-mando" title="Mando táctil"><svg viewBox="0 0 24 24"><path d="M6 8h12a4 4 0 014 4l-1 5a2.5 2.5 0 01-4.3 1.2L14.5 16h-5l-2.2 2.2A2.5 2.5 0 013 17l-1-5a4 4 0 014-4z"/><path d="M7 11v3M5.5 12.5h3M16 12h.01M18 13.5h.01"/></svg></button>
       <button class="ic" id="b-teclado" title="Teclado en pantalla"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></button>
       <button class="ic" data-menu="m-pp" title="Portapapeles"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V2h6v2"/></svg></button>
       <button class="ic" id="b-archivos" title="Archivos"><svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h5l2 2h7a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>
@@ -112,6 +117,16 @@
         <button data-combo="29,47">Ctrl+V</button><button data-combo="29,44">Ctrl+Z</button>
       </div>
       <p class="nota">En pantalla completa (Chrome/Edge) las teclas especiales van directas al PC.</p>
+    </div>
+    <div class="menu" id="m-mando"><h4>Mando táctil</h4>
+      <div class="segmentos" data-mando="modo"><button data-v="auto">Auto</button><button data-v="si">Siempre</button><button data-v="no">Quitar</button></div>
+      <p class="nota">Auto: sale solo con Red Dead o Rocket League abiertos en el PC.</p>
+      <h4>Botones de</h4>
+      <div class="segmentos" data-mando="perfil"><button data-v="auto">Auto</button><button data-v="rdr2">Red Dead</button><button data-v="rl">Rocket</button></div>
+      <h4>Cámara (arrastrar a la derecha)</h4>
+      <div class="segmentos" data-mando="sens"><button data-v="0.6">Lenta</button><button data-v="1">Normal</button><button data-v="1.7">Rápida</button></div>
+      <h4>Modo juego</h4>
+      <label class="fila"><input type="checkbox" id="o-modojuego" checked> 60 fps y menos retraso mientras juegas</label>
     </div>
     <div class="menu" id="m-pp"><h4>Portapapeles</h4>
       <textarea id="pp-texto" rows="4" placeholder="Pega aquí texto para mandarlo al PC…"></textarea>

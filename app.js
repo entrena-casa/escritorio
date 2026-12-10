@@ -431,7 +431,7 @@ function encajar() {
 }
 addEventListener("resize", encajar);
 
-const POR_CANAL = new Set(["m", "mr", "b", "k", "w"]);
+const POR_CANAL = new Set(["m", "mr", "b", "k", "w", "pad"]);
 function enviar(o) {
   // Ratón y teclado por el canal directo (WebRTC) si está abierto: menos retraso que el túnel.
   if (S.dc && S.dc.readyState === "open" && POR_CANAL.has(o.t)) { S.dc.send(JSON.stringify(o)); return; }
@@ -576,6 +576,7 @@ function abrirEscritorio(token, reanudar) {
       case "pantalla": S.pantalla = d; pintarMonitores(); marcarAjustes(); break;
       case "guardia":
         if (d.bloqueada !== S.bloqueada || d.bloqueada) mostrarBloqueo(d.bloqueada, d.motivo);
+        if ((d.juego || null) !== M.juego) { M.juego = d.juego || null; mandoActualizar(); }
         if (d.estad) { $("#d-fps").textContent = `${d.estad.fps} fps`; $("#d-kbps").textContent = kb(d.estad.kbps); medidas.kbps = d.estad.kbps; }
         break;
       case "vista": {
@@ -714,9 +715,9 @@ function pintarMonitores() {
 }
 function marcarAjustes() {
   const a = S.pantalla?.ajustes; if (!a) return;
-  $$(".segmentos").forEach((s) => s.querySelectorAll("button").forEach((b) => b.classList.toggle("on", String(a[s.dataset.ajuste]) === b.dataset.v)));
+  $$(".segmentos[data-ajuste]").forEach((s) => s.querySelectorAll("button").forEach((b) => b.classList.toggle("on", String(a[s.dataset.ajuste]) === b.dataset.v)));
 }
-$$(".segmentos button").forEach((b) => b.addEventListener("click", () => {
+$$(".segmentos[data-ajuste] button").forEach((b) => b.addEventListener("click", () => {
   const k = b.parentElement.dataset.ajuste, v = k === "calidad" ? b.dataset.v : Number(b.dataset.v);
   if (k === "calidad") $("#o-auto").checked = false;
   enviar({ t: "cfg", [k]: v });
@@ -1014,3 +1015,141 @@ addEventListener("drop", (e) => {
 
 /* aviso si se cierra la pestaña con la sesión abierta */
 addEventListener("beforeunload", () => { if (S.ws) enviar({ t: "soltar" }); });
+
+/* ------------------------------------------------------------ mando táctil
+   Un mando de Xbox virtual en el PC (uinput): palo izquierdo flotante, cámara arrastrando
+   a la derecha, y botones colocados para cada juego. Sale solo cuando el PC tiene
+   Red Dead o Rocket League abiertos (modo «auto») y se quita al cerrarlos. */
+const MANDO_BT = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, Back: 6, Start: 7, L3: 8, R3: 9, "↑": 10, "↓": 11, "←": 12, "→": 13 };
+// [botón, x %, y %, nombre, clase]
+const MANDO_PERFILES = {
+  rdr2: [["A", 84, 72, "Correr"], ["B", 92, 58, "Agachar"], ["X", 76, 58, "Saltar"], ["Y", 84, 44, "Montar"],
+    ["RT", 92, 28, "Disparar", "ancho"], ["LT", 78, 28, "Apuntar", "ancho"], ["RB", 92, 14, "", "ancho"], ["LB", 78, 14, "Armas", "ancho"],
+    ["R3", 68, 80, "Dead Eye", "peq"], ["L3", 6, 40, "", "peq"], ["Back", 43, 90, "Mapa", "peq"], ["Start", 57, 90, "Menú", "peq"],
+    ["↑", 20, 30, "", "peq"], ["←", 14, 40, "", "peq"], ["→", 26, 40, "", "peq"], ["↓", 20, 50, "", "peq"]],
+  rl: [["A", 84, 72, "Saltar"], ["B", 92, 58, "Turbo"], ["X", 76, 58, "Derrape"], ["Y", 84, 44, "Cám. balón"],
+    ["RT", 92, 28, "Acelerar", "ancho"], ["LT", 78, 28, "Frenar", "ancho"], ["RB", 92, 14, "", "ancho"], ["LB", 78, 14, "", "ancho"],
+    ["L3", 6, 40, "", "peq"], ["R3", 68, 80, "", "peq"], ["Back", 43, 90, "Marcador", "peq"], ["Start", 57, 90, "Menú", "peq"],
+    ["↑", 20, 30, "", "peq"], ["←", 14, 40, "", "peq"], ["→", 26, 40, "", "peq"], ["↓", 20, 50, "", "peq"]],
+};
+const M = {
+  cfg: Object.assign({ modo: "auto", perfil: "auto", sens: "1", modoJuego: true }, JSON.parse(localStorage.getItem("mando") || "{}")),
+  juego: null, visible: false, perfil: null,
+  bt: 0, ax: [0, 0, 0, 0, 0, 0], camAcc: [0, 0], camDedo: null, paloDedo: null, paloCentro: null,
+  enviado: "", tEnvio: 0,
+};
+const mandoEl = $("#mando"), paloEl = $(".palo"), paloPunta = $(".palo i");
+
+function mandoGuardar() { localStorage.setItem("mando", JSON.stringify(M.cfg)); }
+
+function mandoPintar(perfil) {
+  M.perfil = perfil;
+  mandoEl.querySelectorAll(".mb").forEach((b) => b.remove());
+  for (const [id, x, y, nombre, clase] of MANDO_PERFILES[perfil]) {
+    const b = document.createElement("div");
+    b.className = `mb ${id} ${clase || ""}`;
+    b.style.left = x + "%"; b.style.top = y + "%";
+    b.innerHTML = `${id}${nombre ? `<small>${nombre}</small>` : ""}`;
+    const pon = (v) => {
+      b.classList.toggle("pulsado", v);
+      if (id === "LT" || id === "RT") M.ax[id === "LT" ? 4 : 5] = v ? 1000 : 0;
+      else M.bt = v ? M.bt | (1 << MANDO_BT[id]) : M.bt & ~(1 << MANDO_BT[id]);
+      if (v && navigator.vibrate) navigator.vibrate(8);
+      mandoEnviar(true);
+    };
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); pon(true); });
+    for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, (e) => { e.stopPropagation(); if (b.classList.contains("pulsado")) pon(false); });
+    mandoEl.appendChild(b);
+  }
+}
+
+function mandoEnviar(ya) {
+  const s = M.bt + "," + M.ax.join(",");
+  const ahora = performance.now();
+  if (!ya && s === M.enviado && ahora - M.tEnvio < 250) return;
+  M.enviado = s; M.tEnvio = ahora;
+  enviar({ t: "pad", bt: M.bt, ax: M.ax });
+}
+
+function mandoSoltar() {
+  M.bt = 0; M.ax = [0, 0, 0, 0, 0, 0]; M.camDedo = M.paloDedo = null; M.camAcc = [0, 0];
+  paloEl.classList.remove("activo"); paloEl.style.left = ""; paloEl.style.top = ""; paloPunta.style.transform = "";
+  mandoEl.querySelectorAll(".pulsado").forEach((b) => b.classList.remove("pulsado"));
+  enviar({ t: "pad", bt: 0, ax: M.ax });
+}
+
+// Palo izquierdo: aparece donde pones el dedo.
+const zIzq = $(".zona-izq"), zDer = $(".zona-der");
+zIzq.addEventListener("pointerdown", (e) => {
+  e.preventDefault(); if (M.paloDedo !== null) return;
+  zIzq.setPointerCapture(e.pointerId); M.paloDedo = e.pointerId; M.paloCentro = [e.clientX, e.clientY];
+  paloEl.style.left = e.clientX + "px"; paloEl.style.top = e.clientY + "px"; paloEl.classList.add("activo");
+});
+zIzq.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== M.paloDedo) return;
+  let dx = e.clientX - M.paloCentro[0], dy = e.clientY - M.paloCentro[1];
+  const r = 56, d = Math.hypot(dx, dy);
+  if (d > r) { dx *= r / d; dy *= r / d; }
+  paloPunta.style.transform = `translate(${dx}px,${dy}px)`;
+  M.ax[0] = Math.round(dx / r * 1000); M.ax[1] = Math.round(dy / r * 1000);
+  mandoEnviar();
+});
+const paloFin = (e) => {
+  if (e.pointerId !== M.paloDedo) return;
+  M.paloDedo = null; M.ax[0] = M.ax[1] = 0; paloPunta.style.transform = "";
+  paloEl.classList.remove("activo"); paloEl.style.left = ""; paloEl.style.top = "";
+  mandoEnviar(true);
+};
+zIzq.addEventListener("pointerup", paloFin); zIzq.addEventListener("pointercancel", paloFin);
+
+// Cámara: arrastrar en la mitad derecha = palo derecho según la velocidad del dedo.
+zDer.addEventListener("pointerdown", (e) => { e.preventDefault(); if (M.camDedo !== null) return; zDer.setPointerCapture(e.pointerId); M.camDedo = e.pointerId; M.camUlt = [e.clientX, e.clientY]; });
+zDer.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== M.camDedo) return;
+  M.camAcc[0] += e.clientX - M.camUlt[0]; M.camAcc[1] += e.clientY - M.camUlt[1]; M.camUlt = [e.clientX, e.clientY];
+});
+const camFin = (e) => { if (e.pointerId === M.camDedo) { M.camDedo = null; M.camAcc = [0, 0]; } };
+zDer.addEventListener("pointerup", camFin); zDer.addEventListener("pointercancel", camFin);
+
+(function mandoBucle() {
+  if (M.visible) {
+    // px recorridos en este fotograma → inclinación del palo derecho (suavizado).
+    const k = 70 * Number(M.cfg.sens);
+    for (let i = 0; i < 2; i++) {
+      const obj = Math.max(-1000, Math.min(1000, Math.round(M.camAcc[i] * k)));
+      M.ax[2 + i] = M.camDedo === null ? 0 : Math.round(M.ax[2 + i] * 0.35 + obj * 0.65);
+      if (Math.abs(M.ax[2 + i]) < 25) M.ax[2 + i] = 0;
+      M.camAcc[i] = 0;
+    }
+    mandoEnviar();
+  }
+  requestAnimationFrame(mandoBucle);
+})();
+
+function mandoActualizar() {
+  const c = M.cfg;
+  const perfil = c.perfil !== "auto" ? c.perfil : (M.juego || M.perfil || "rdr2");
+  const ver = c.modo === "si" || (c.modo === "auto" && !!M.juego);
+  if (perfil !== M.perfil) mandoPintar(perfil);
+  if (ver !== M.visible) {
+    M.visible = ver; mandoEl.hidden = !ver;
+    if (!ver) mandoSoltar();
+    if (c.modoJuego && S.ws) {
+      // Jugando: 60 fps y resolución algo menor = menos retraso. Al salir, vuelve a lo automático.
+      if (ver) enviar({ t: "cfg", fps: 60, escala: 0.75 });
+      else enviar({ t: "cfg", fps: 60, cliente: [Math.round(screen.width * devicePixelRatio), Math.round(screen.height * devicePixelRatio)] });
+    }
+    $("#b-mando").classList.toggle("activo", ver);
+    if (ver) toast(M.juego === "rl" ? "Mando de Rocket League listo" : M.juego === "rdr2" ? "Mando de Red Dead listo" : "Mando táctil puesto");
+  }
+  $$("[data-mando]").forEach((g) => g.querySelectorAll("button").forEach((b) => b.classList.toggle("on", String(c[g.dataset.mando]) === b.dataset.v)));
+  $("#o-modojuego").checked = c.modoJuego;
+}
+$$("[data-mando]").forEach((g) => g.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  M.cfg[g.dataset.mando] = b.dataset.v; mandoGuardar(); mandoActualizar();
+}));
+$("#o-modojuego").onchange = (e) => { M.cfg.modoJuego = e.target.checked; mandoGuardar(); };
+mandoEl.addEventListener("pointerdown", cerrarMenus);
+addEventListener("blur", () => { if (M.visible) mandoSoltar(); });
+mandoActualizar();

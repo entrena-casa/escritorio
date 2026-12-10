@@ -255,3 +255,23 @@ form { margin-top: 28px; display: grid; gap: 14px; }
   .tarjeta { padding: 36px 22px 24px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------------------------------------------------------- mando táctil */
+.mando { position: fixed; inset: 0; z-index: 15; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mando[hidden] { display: none; }
+.mando .zona { position: absolute; top: 0; bottom: 0; }
+.zona-izq { left: 0; width: 45%; }
+.zona-der { right: 0; width: 55%; }
+.palo { position: absolute; width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; left: 16%; top: 70%;
+  border: 2px solid rgba(255, 255, 255, .28); background: rgba(10, 14, 30, .22); opacity: .55; transition: opacity .15s; pointer-events: none; }
+.palo.activo { opacity: 1; }
+.palo i { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%;
+  background: rgba(255, 255, 255, .45); box-shadow: 0 2px 10px rgba(0, 0, 0, .4); }
+.mb { position: absolute; display: grid; place-items: center; border-radius: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px;
+  background: rgba(10, 14, 30, .38); border: 2px solid rgba(255, 255, 255, .35); color: #fff; font: 700 19px/1 system-ui, sans-serif;
+  text-shadow: 0 1px 3px #000; touch-action: none; }
+.mb small { position: absolute; top: calc(100% + 2px); font: 600 10.5px/1 system-ui, sans-serif; white-space: nowrap; opacity: .85; }
+.mb.ancho { width: 84px; height: 44px; margin: -22px 0 0 -42px; border-radius: 14px; font-size: 15px; }
+.mb.peq { width: 46px; height: 46px; margin: -23px 0 0 -23px; font-size: 14px; }
+.mb.A { border-color: #5fd35f; } .mb.B { border-color: #ff5a5a; } .mb.X { border-color: #4aa8ff; } .mb.Y { border-color: #ffd23f; }
+.mb.pulsado { background: rgba(255, 255, 255, .45); transform: scale(.93); }
