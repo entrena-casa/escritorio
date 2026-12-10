@@ -244,7 +244,7 @@ function wsDe(ruta) {
 /* ------------------------------------------------------------ 2 · cara */
 const ICONO_RETO = { izquierda: "izq", derecha: "der", acercate: "cerca" };
 
-function pintarCaras(canvas, video, caras, color) {
+function pintarCaras(canvas, video, caras, colores) {
   const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
   canvas.width = w * dpr; canvas.height = h * dpr;
   const x = canvas.getContext("2d");
@@ -256,6 +256,7 @@ function pintarCaras(canvas, video, caras, color) {
   const ox = (w - vw * k) / 2, oy = (h - vh * k) / 2;
   const P = (fx, fy) => [ox + fx * vw * k, oy + fy * vh * k];
   for (const c of caras) {
+    const color = Array.isArray(colores) ? colores[caras.indexOf(c)] : colores; // uno por cara o el mismo
     const [x0, y0] = P(c.x, c.y), [x1, y1] = P(c.x + c.w, c.y + c.h);
     const l = Math.min(x1 - x0, y1 - y0) * .22;
     x.strokeStyle = color; x.lineWidth = 2.5; x.shadowColor = color; x.shadowBlur = 12;
@@ -305,7 +306,7 @@ function pasoCara(pre) {
         flecha.className = "flecha " + (ICONO_RETO[pasos[i]] || "");
         $$("#retos li").forEach((li, k) => { li.className = k < i ? "hecho" : k === i ? "actual" : ""; });
         arco.style.strokeDashoffset = LONG * (1 - (d.progreso || 0));
-        pintarCaras($("#capa-cara"), video, d.caras, d.n > 1 ? "#ff4d6d" : "#37e6ff");
+        pintarCaras($("#capa-cara"), video, d.caras, (d.caras || []).map((c, i) => i === 0 ? "#37e6ff" : "#8a93a6"));
       } else if (d.t === "ok") {
         vivo = false;
         marco.classList.add("ok"); flecha.className = "flecha";
@@ -553,10 +554,13 @@ function abrirEscritorio(token, reanudar) {
         break;
       case "vista": {
         const g = $("#guardia");
-        g.classList.toggle("mal", !d.ok && d.n !== 1);
+        g.classList.toggle("mal", !d.ok && d.n !== 1);  // con gente detrás y tú delante: d.ok
         g.classList.toggle("duda", !d.ok && d.n === 1);
-        $("#estado-guardia").textContent = d.ok ? "Eres tú" : d.n > 1 ? `${d.n} caras` : d.n === 0 ? "Sin cara" : "¿Quién?";
-        pintarCaras($("#mini-capa"), $("#mini-camara"), d.caras, d.ok ? "#34f5a0" : "#ff4d6d");
+        $("#estado-guardia").textContent = d.ok ? (d.n > 1 ? `Eres tú (+${d.n - 1})` : "Eres tú")
+          : d.n > 1 ? `${d.n} caras` : d.n === 0 ? "Sin cara" : "¿Quién?";
+        // Tu cara en verde; la gente de detrás en gris (no molesta)
+        const colores = (d.caras || []).map((c, i) => !d.ok ? "#ff4d6d" : (d.tu ?? 0) === i ? "#34f5a0" : "#8a93a6");
+        pintarCaras($("#mini-capa"), $("#mini-camara"), d.caras, colores);
         break;
       }
       case "pong": {
