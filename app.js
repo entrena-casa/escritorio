@@ -530,9 +530,8 @@ function abrirEscritorio(token, reanudar) {
     ws.send(JSON.stringify(reanudar ? { reanudar } : { token }));
     if (typeof VideoDecoder === "undefined") aJpeg("sin VideoDecoder");
     enviar({ t: "cfg", cliente: [Math.round(screen.width * devicePixelRatio), Math.round(screen.height * devicePixelRatio)] });
-    $("#pantalla").classList.add("sin-cursor"); // la flecha del iPad no tapa la del PC
     S.cursorPC = undefined;
-    if (S.tactil) { S.trackpad = true; $("#o-trackpad").checked = true; cursorPC(true); }
+    if (S.tactil) { S.trackpad = true; $("#o-trackpad").checked = true; cursorPC(true); } else cursorPC(false);
   };
   ws.onmessage = (ev) => {
     if (typeof ev.data !== "string") { recibirVideo(ev.data); return; }
@@ -691,7 +690,7 @@ $$(".segmentos button").forEach((b) => b.addEventListener("click", () => {
   if (k === "calidad") $("#o-auto").checked = false;
   enviar({ t: "cfg", [k]: v });
 }));
-$("#o-cursor").onchange = (e) => { S.cursorPC = e.target.checked; enviar({ t: "cfg", cursor: e.target.checked }); };
+$("#o-cursor").onchange = (e) => { S.cursorPC = undefined; cursorPC(e.target.checked); };
 $("#o-trackpad").onchange = (e) => { S.trackpad = e.target.checked; if (S.trackpad) enviar({ t: "cfg", cursor: true }); };
 $$("[data-combo]").forEach((b) => b.addEventListener("click", () => { enviar({ t: "combo", cs: b.dataset.combo.split(",").map(Number) }); toast(b.textContent + " enviado"); }));
 
@@ -755,6 +754,9 @@ document.addEventListener("pointerlockchange", () => {
 /* Una sola flecha: con ratón/trackpad (p. ej. el del teclado del iPad) se ve la del iPad,
    que va sin retraso, y el PC no dibuja la suya; con el dedo como trackpad, al revés. */
 function cursorPC(si) {
+  // siempre exactamente una flecha: si el PC dibuja la suya, se esconde la del iPad, y al revés
+  $("#pantalla").classList.toggle("sin-cursor", !!si);
+  $("#o-cursor").checked = !!si;
   if (S.cursorPC === si) return;
   S.cursorPC = si;
   enviar({ t: "cfg", cursor: si });
