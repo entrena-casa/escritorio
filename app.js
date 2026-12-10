@@ -467,6 +467,7 @@ async function iniciarRTC() {
   const pc = new RTCPeerConnection({ iceServers: S.ice || [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }] });
   S.pc = pc;
   pc.addTransceiver("video", { direction: "recvonly" });
+  pc.addTransceiver("audio", { direction: "recvonly" });
   const dc = pc.createDataChannel("entrada", { ordered: true });
   dc.onopen = () => { if (S.pc === pc) S.dc = dc; };
   let v = S.rtcVideo;
@@ -482,6 +483,21 @@ async function iniciarRTC() {
     encajar();
   }
   pc.ontrack = (e) => {
+    if (e.track.kind === "audio") {
+      // Sonido del PC en su propio <audio>: iOS solo deja sonar tras un toque, así que se reintenta en cada toque.
+      let a = S.rtcAudio;
+      if (!a) {
+        a = S.rtcAudio = document.createElement("audio");
+        a.autoplay = true; a.setAttribute("playsinline", "");
+        document.body.appendChild(a);
+        const sonar = () => { if (a.srcObject && a.paused) a.play().catch(() => {}); };
+        ["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, sonar, { capture: true, passive: true }));
+      }
+      try { if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0; } catch (x) { }
+      a.srcObject = new MediaStream([e.track]);
+      a.play().catch(() => {});
+      return;
+    }
     // Sin colchón de reproducción: cada fotograma se pinta en cuanto llega (como la duplicación del iPhone).
     try { if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0; } catch (x) { }
     try { e.receiver.playoutDelayHint = 0; } catch (x) { }
